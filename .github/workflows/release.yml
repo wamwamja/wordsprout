@@ -70,7 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [macos, android, tv]
-    runs-on: ${{ matrix.target == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.target == 'macos' && (vars.MACOS_RUNNER || 'macos-26-intel') || 'ubuntu-24.04' }}
     timeout-minutes: 55
     env:
       TARGET: ${{ matrix.target }}
