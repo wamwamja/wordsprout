@@ -70,7 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [macos, android, tv]
-    runs-on: ${{ matrix.target == 'macos' && 'macos-15' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.target == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 55
     env:
       TARGET: ${{ matrix.target }}
@@ -96,9 +96,11 @@ jobs:
           if [[ "$TARGET" == macos ]]; then
             command -v ninja || brew install ninja
           else
-            sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+            if [[ ! -d "$ANDROID_HOME/platforms/android-36" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" || ! -d "$ANDROID_HOME/ndk/28.2.13676358" ]]; then
+              "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+            fi
             echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-            sudo apt-get update -qq && sudo apt-get install -y ninja-build
+            command -v ninja || (sudo apt-get update -qq && sudo apt-get install -y ninja-build)
           fi
           if [[ "$TARGET" != tv ]]; then scripts/setup/fetch_ecdict.sh; fi
       - name: Package and test
@@ -149,7 +151,7 @@ jobs:
       - name: Prepare APK signing tools
         run: |
           if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
-            sdkmanager "build-tools;36.0.0"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
           fi
       - name: Sign both APKs with the dedicated WordSprout key
         working-directory: packages

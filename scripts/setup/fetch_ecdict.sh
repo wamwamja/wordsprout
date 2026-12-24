@@ -42,16 +42,27 @@ if digest.hexdigest() != "ea01f76a3b3351021ce47077e89234465cc9441c8793054495320d
     sys.exit("Unexpected ECDICT archive SHA-256")
 CHECK
 fi
-if ! unzip -t "$ZIP" >/dev/null; then
-    echo "error: $ZIP is corrupt or the download is incomplete; remove it and retry" >&2
-    exit 1
-fi
+"${ECDICT_PYTHON:-python3}" - "$ZIP" "$SOURCE_DB" "$OUT_DIR" <<'EXTRACT'
+from pathlib import Path
+import shutil
+import sys
+import zipfile
 
-if [[ ! -f "$SOURCE_DB" || "$SOURCE_DB" -ot "$ZIP" ]]; then
-    echo "Extracting stardict.db"
-    unzip -o -q "$ZIP" stardict.db -d "$ROOT/.tooling/ecdict"
-    touch "$SOURCE_DB"
-fi
+archive, source, output = map(Path, sys.argv[1:])
+with zipfile.ZipFile(archive) as z:
+    if not source.exists() or not source.stat().st_size or source.stat().st_mtime < archive.stat().st_mtime:
+        print("Extracting stardict.db")
+        partial = source.with_suffix(".part")
+        with z.open("stardict.db") as src, partial.open("wb") as dest:
+            shutil.copyfileobj(src, dest)
+        partial.replace(source)
+    for entry in z.namelist():
+        name = Path(entry).name
+        kind = name.split(".")[0].lower()
+        if kind in ("readme", "license", "copying"):
+            target = output / ("ECDICT-" + name if kind == "readme" else name)
+            target.write_bytes(z.read(entry))
+EXTRACT
 
 tmp_db="$OUT_DB.tmp.$$"
 trap 'rm -f "$tmp_db"' EXIT
@@ -209,20 +220,6 @@ PY
 mv "$tmp_db" "$OUT_DB"
 trap - EXIT
 echo "Wrote $OUT_DB"
-
-# The release archive normally contains only stardict.db, but copy a license or
-# readme when one is present. Do not overwrite our own README.md.
-while IFS= read -r entry; do
-    [[ -z "$entry" ]] && continue
-    base="$(basename "$entry")"
-    lower="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
-    case "$lower" in
-        readme*) dest="ECDICT-$base" ;;
-        *) dest="$base" ;;
-    esac
-    unzip -p "$ZIP" "$entry" >"$OUT_DIR/$dest"
-    echo "Copied $entry -> resources/ecdict/$dest"
-done < <(unzip -Z1 "$ZIP" | grep -iE '(^|/)(readme|license|copying)(\.[[:alnum:]]+)?$' || true)
 
 if [[ ! -f "$OUT_DIR/README.md" ]]; then
     echo "warning: resources/ecdict/README.md is missing" >&2
