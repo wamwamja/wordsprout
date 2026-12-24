@@ -3,24 +3,17 @@
 ## 1. 总体结构
 
 ```text
-Flutter (Dart)  ── dart:ffi ──▶  C ABI (ws_core_*)
-                                    │
-                                    ▼
-                          Application services (Core)
-                          ├── domain: 模型、校验、Sprout-SRS
-                          ├── infra/sqlite: schema、迁移、仓储
-                          ├── infra/media: 图片/录音落盘与哈希
-                          └── infra/backup: 快照、ZIP、恢复日志
+macOS / Windows / Android 手机
+    Flutter app ── dart:ffi ── C++ Core ── SQLite、媒体、备份
+         │                      │
+         │                      └── HTTP 电视共享 ◀── Android TV
+         └── HTTPS 增量同步 ── Windows 家庭词库服务（Go + SQLite）
 ```
 
-- `core` 不依赖 Flutter，可独立编译和测试。
-- 所有业务规则（调度、队列、额度、校验、重复检测、归档、备份预检）都在 C++。
-- Flutter 只负责界面、平台能力（文件选择、播放、朗读、钥匙串）和 FFI 调用；v1.4 的生图 HTTP 请求也在 Flutter 侧，直接发往用户配置的服务商。
-- SQLite 由核心独占。Flutter 不打开数据库，也不拼 SQL。
-- v1.1 的离线词典是另一条**只读** SQLite 连接，随应用包分发，不进入用户数据库；
-  v1.5.1 的中文反查索引也只存在于这个资源库。
-- 电视共享服务在核心的 C ABI 层监听局域网 HTTP；所有请求与 Flutter 的 FFI 调用共用同一把
-  核心互斥锁，避免两个线程同时写 SQLite。
+- **单机学习**。C++ 核心管理本地词库、调度、队列、每日额度、查重和备份。Flutter 通过 [C ABI](c-api.md) 调用核心。词典是独立的只读 SQLite 资源。
+- **电视共享**。电视配对一台主机后，通过主机提供的 HTTP 接口取卡、取媒体、提交评分和查阅简版统计。主机可独立于家庭词库服务运行。
+- **家庭词库**。多台电脑和手机各有本地词库，可选用独立的 Go 服务合并增量。Dart 处理连接、变更计划和冲突选择，C++ 负责采集及事务应用。协议见[家庭词库说明](lan-database-sync.md)。
+- **分段计时**。两个 Flutter 工程复用 [ReviewClock](../study_ui/lib/review_clock.dart)，每条有效评分最多贡献一次计时。详见[学习记录](study-records-design.md)。
 
 ## 2. 目录
 
@@ -32,8 +25,10 @@ Flutter (Dart)  ── dart:ffi ──▶  C ABI (ws_core_*)
 | `core/include/wordsprout/infra` | SQLite、schema、仓储、媒体、ZIP、锁、ECDICT、局域网服务 |
 | `core/include/wordsprout/c_api` | 稳定 C ABI |
 | `core/src` | 与头文件镜像的实现 |
-| `app` | Flutter macOS 客户端 |
-| `tv` | Flutter Android TV 客户端（v1.1） |
+| `app` | Flutter 桌面与手机端、原生平台通道、家庭词库同步 |
+| `study_ui` | 多端通用的分段计时、统计模型和简版图表 |
+| `server` | Go 家庭词库服务、Windows 安装和配对脚本 |
+| `tv` | Flutter Android TV 客户端 |
 | `resources/ecdict` | 本地生成的 ECDICT 数据与说明（git 忽略 sqlite） |
 | `tests` | Catch2 测试 |
 | `tools/wscli` | 本地调试 CLI |
@@ -41,7 +36,9 @@ Flutter (Dart)  ── dart:ffi ──▶  C ABI (ws_core_*)
 
 ## 3. 关键设计
 
-### 3.1 数据目录与“代”
+### 3.1 数据目录与恢复
+
+以下以 Mac 为例，其他平台路径见[开发指南](development.md)。
 
 ```text
 ~/Library/Application Support/WordSprout/
@@ -130,20 +127,11 @@ Sprout-SRS 1 是 SM-2 变体：
   返回 `available=false` 的中文原因，录入表单仍可手填；不在打开应用时失败。
 - 查词只更新表单草稿，只有「保存」才会写卡片。
 
-### 3.8 电视共享（v1.1）
+### 3.8 电视共享
 
-```text
-Mac                                       Android TV
-Core ── HTTP :47820 ◀──── 配对/租约/媒体/评分 ──── TvApi
-  │        ▲                                       │
-  │        └── 一次性 6 位码（TV 显示） ◀── UDP 47830
-  └── SQLite: sync_devices / sync_leases
-```
-
-- 主机统一调度。TV 与主机共用选卡顺序、学习进度和档案每日新卡额度，只拿到共享分组的卡片，不接收备注、设置或其他档案。
-- 同一档案同一时间只有一个有效租约；桌面开始新批次会要求用户确认是否接管。
-- 评分按事件 ID 幂等。租约过期或桌面已改状态时写 `applied=0` 的历史日志，不改变调度。
-- 详细报文见 `docs/sync-protocol.md`。
+- 默认在 UDP 47830 发现主机或待配对的电视。配对时电视显示一次性六位码，主机向电视的配对端口提交请求。配对后的电视使用 HTTP 访问共享主机，默认端口 47820。
+- 主机统一选卡、调度和记账。电视只读取已共享的档案与分组，按主机保存待回传评分。事件 ID 保证幂等。过期租约或状态冲突可能产生仅保留历史的记录。
+- `study_stats_v1` 表示可以读取共享范围最近和未来各七天的汇总。统计不创建租约，不返回单卡评分明细。详见[电视协议](sync-protocol.md)。
 
 ### 3.9 复制卡片给家人（v1.3）
 
@@ -174,39 +162,21 @@ Core ── HTTP :47820 ◀──── 配对/租约/媒体/评分 ────
 - 撤销前会核对当前卡片状态与日志的评分后状态；若卡片已被重置、暂停或电视评分修改，
   则拒绝撤销，避免覆盖其他写入。
 
-### 3.12 生成配图（v1.4）
+### 3.12 生成配图
 
-```text
-卡片表单 (Flutter) ── HTTPS ──▶ OpenAI Images / MiniMax H3 / 自定义兼容端点
-      │                            │ b64_json / url
-      ▼                            ▼
-服务商 + 单词 + 释义 + 描述    MediaService 校验/缩放 1600 px
-                                   │
-                                   ▼
-预览 / 裁剪 / 使用此图 ──▶ cards.add|update ──▶ media/{profile}/images
-```
+[IllustrationService](../app/lib/services/illustration_service.dart) 从 Flutter 直接请求用户选择的服务商。请求携带单词、中文释义、用户提供的画面描述和生成参数。服务商、模型名、自定义地址存于 `app_settings`。密钥按服务商独立保存在 macOS 钥匙串、Windows 凭据管理器或基于 Android Keystore 的加密存储中。
 
-- 接入 OpenAI Images API、MiniMax H3 Image（国际版/国内版）和自定义 OpenAI 兼容端点。
-  provider id、模型名和自定义 URL 存在核心的 `app_settings`；OpenAI 默认 `gpt-image-1`，
-  MiniMax 默认 `MiniMax-H3-Image`。请求统一为 `POST .../v1/images/generations`、`n=1`。
-- API Key 只存在 macOS 钥匙串（`Security` 框架的 generic password），由
-  `MethodChannel("wordsprout/platform")` 读写；每个服务商独立 account，service 仍是
-  `com.wordsprout.illustration`。核心、数据库、备份和日志都没有密钥。
-- 请求体只包含英语单词、当前中文释义、用户这次填写的画面描述，以及模型名/尺寸等协议
-  字段；不发送备注、例句、来源、档案名或其它卡片。提示词固定要求主体清楚、画面简洁，
-  并避免出现文字、单词或答案。
-- 响应兼容 `b64_json` 与 `url` 两种形态；原始响应上限 32 MiB，解码后仍走
-  `MediaService` 的 10 MiB/最长边 1600 px 校验与缩放，再交给核心作为普通图片导入。
-  MiniMax 客户端超时为 600 秒，402/429 分别提示额度不足/套餐不支持该模型和用量/
-  限流；单张图的 `data[].error` 直接显示为拒绝原因。
-- 生成结果先进入表单内联预览；「使用此图」只回填表单，保存卡片时才调用 `cards.update`，
-  因此学习状态、到期时间和历史保持不变。失败或取消保留原图和已填字段；迟到的结果按
-  请求令牌丢弃并删除临时文件。
-- 取消通过关闭当前 `HttpClient` 完成；展示服务端错误前会把 API Key 替换为 `***`。
+`MediaService` 在本地校验和缩放返回的图片。用户预览、裁剪并选择图片后，只有保存卡片时才写入媒体目录。取消和失败会保留原表单内容。
+
+### 3.13 学习记录与数据库版本
+
+[迁移 v4](../core/src/infra/migrations.cpp) 在 `review_logs` 增加可空的 `recall_ms`、`answer_ms`。旧记录的 `elapsed_ms` 保持原义。新时长经电视待回传队列和家庭词库传递，不参与调度。
+
+[统计查询](../core/src/app/study_stats.cpp) 按日志保存的学习日汇总，排除已撤销和仅记历史的事件。详细页用 `study.stats` 取得逐日结果，用 `study.dayRecords` 按卡分页。到期量取自当前排程，翻阅历史不会移动预测起点。
 
 ## 4. 并发与生命周期
 
-- 单进程通过 `flock` 持有数据目录锁；第二个实例得到 `instance_locked`。
+- 桌面端通过 `flock` 或 Windows 独占文件句柄持有数据目录锁；第二个实例得到 `instance_locked`。
 - C ABI 用一个 mutex 串行化所有调用。Flutter 从单一 isolate 调用即可。
 - 小查询同步完成；导出完整备份、快照、预检与恢复通过 `Isolate.run` 在 worker isolate 上
   调用同一 C ABI（核心互斥锁串行化），UI 保持可响应并显示进度文案。
@@ -218,9 +188,9 @@ Core ── HTTP :47820 ◀──── 配对/租约/媒体/评分 ────
 - **JSON-over-C ABI**：用 `ws_core_call(method, json)` 代替大量结构体函数，边界稳定、易扩展；错误仍用结构化错误码 + 字符串。详见 `docs/adr/0002-json-over-c-abi.md`。
 - **生成式数据目录**：恢复时整体切换目录而不是就地覆盖，详见 `docs/adr/0003-generational-data-directory.md`。
 - **v1 仅 `en_word`**：数据模型保留 `zh_character`/`zh_phrase`，但 API 与 UI 在 v1 拒绝其他类型；分组类型不可变。
-- **电视只拉不推**：TV 不复制卡片库、不做全局同步；一批复习卡 + 租约 + 幂等评分事件，范围最小、冲突规则最简单。详见 `docs/sync-protocol.md`。
+- **电视按批次取卡**。电视保留当前批次及待回传评分，由主机统一调度。详见[电视共享协议](sync-protocol.md)。
 - **ECDICT 作为只读资源**：不把外部词典并进用户库，避免备份膨胀和恢复依赖；卡片只保存用户选填后的文本。
-- **生成配图由 Flutter 直连服务商**：核心只保存 provider、模型名和自定义 URL，API Key 只存在 macOS 钥匙串，详见 `docs/adr/0005-generated-illustration-provider.md` 和 `docs/adr/0006-multi-provider-illustration.md`。
+- **生成配图由 Flutter 直连服务商**：核心只保存 provider、模型名和自定义 URL，API Key 使用平台凭据存储，详见 `docs/adr/0005-generated-illustration-provider.md` 和 `docs/adr/0006-multi-provider-illustration.md`。
 
 ## 6. Flutter 客户端
 
@@ -232,13 +202,13 @@ app/lib/
   state/                      AppState（ChangeNotifier）+ AppScope
   screens/                    引导、档案选择、首页、复习、听写、花园、家长区
   widgets/                    头像、阶段徽章、长按入口、表情选择、截图裁剪
-  services/                   图片压缩与临时副本、macOS 平台通道
+  services/                   媒体、平台通道、配图与家庭词库同步
   theme/                      暖色设计系统
 ```
 
-- `AppState` 只持有当前档案、分组、首页/花园摘要和 CoreClient；不复制核心调度状态。
+- `AppState` 持有当前档案、分组、首页与花园摘要、同步状态和 CoreClient；不复制核心调度状态。
 - 屏幕通过 `AppScope.of(context)` 读取状态；写操作直接调用 `CoreClient`，随后 `refreshAll()`。
-- C ABI 调用都在 Dart 主 isolate 执行；FFI 层负责 UTF-8 字符串和错误结构的内存释放。
+- 耗时的备份和恢复可从工作 isolate 调用 C ABI；FFI 层负责 UTF-8 字符串和错误结构的内存释放。
 - Dart 将静态图缩放到最长边 1600 px，并原样保留符合尺寸限制的 GIF。卡片编辑时生成
   320 px 静态缩略图。核心校验文件头、复制文件并计算 SHA-256，缩略图以
   `{image_path}.thumb.{ext}` 保存并随媒体进入备份。花园和列表优先读取缩略图，复习读取
@@ -250,10 +220,7 @@ app/lib/
   的草稿模式，保存草稿只调用 `inbox.*`，转卡由核心完成查重和媒体迁移。
 - 内容管理详情页的「复制给家人」先选择另一个档案与同类型分组，再调用 `cards.copy`。
 - 复习页在每次评分成功后提供「撤销上一张」，调用 `study.undo` 后直接回到该卡答案面。
-- v1.4 的 `services/illustration_service.dart` 负责服务商注册表、提示词、OpenAI 兼容
-  HTTP 请求、响应解析、取消和密钥脱敏；`CardEditScreen` 通过 `IllustrationGenerator`
-  接口注入，Widget 测试使用假实现。家长区的「生成配图」面板读写服务商设置和各服务商的
-  钥匙串条目。
+- 详细学习记录由 `StudyRecordsScreen` 展示。儿童首页和电视使用 `WeeklyRecords`，家长区可查看当前儿童档案的完整记录。
 
 ## 7. macOS 平台层
 
@@ -263,14 +230,8 @@ app/lib/
 - `AVAudioPlayer` 播放家长录音；`AVSpeechSynthesizer` 使用 `en-US` 本机 voice 兜底。
 - `readClipboardImage` 从 `NSPasteboard` 读取 PNG/TIFF/文件图片并写入临时 PNG，Dart
   侧统一做体积、尺寸、解码和裁剪；应用不申请额外剪贴板插件。
-- v1.4 通过 `Security` 框架的 generic password 保存生图 API Key（service
-  `com.wordsprout.illustration`，account 按服务商分为 `openai-images-api-key`、
-  `minimax-images-api-key`、`minimax-cn-images-api-key`、`custom-images-api-key`），
-  值不写入任何文件。
-- 生成配图是桌面唯一的主动联网能力；应用仍关闭 App Sandbox，并显式开启 network client
-  entitlement。
-- 核心 dylib 作为 Universal 二进制放入 `Contents/Frameworks`，Dart 通过绝对路径加载。
-- v1 为本地自用构建，关闭 App Sandbox 并允许加载应用内动态库；上架 App Store 需要重新设计。
+- `Security` 框架负责本机凭据。网络能力包括本地电视共享、可选的家庭词库和用户主动发起的生成配图。
+- 核心动态库以通用二进制放入 `Contents/Frameworks`。当前 macOS 构建未开启 App Sandbox，使用临时签名，未公证。
 
 ## 8. 测试层次
 
@@ -281,4 +242,5 @@ app/lib/
 | 应用 | Catch2 | 会话、额度、幂等、备份恢复 |
 | 桥接 | Catch2 + Dart FFI test | 字符串所有权、错误码、首次流程 |
 | UI | flutter_test | 引导→复习→花园→家长区长按；v1.4 生成/预览/使用/失败/取消 |
-| 打包 | 本机脚本 | Universal dylib、签名、Release `.app` 启动 |
+| 跨设备 | Go 测试、Flutter 集成测试 | 数据迁移、真实配对、断网重传、分段用时与冲突 |
+| 打包 | [GitHub Actions](releases.md) | 五个平台、Windows 启动测试、APK 签名与校验文件 |

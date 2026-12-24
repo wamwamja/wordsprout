@@ -1,6 +1,8 @@
 # 离线 TTS 试听样例
 
-所有样例念同一组词（penguin / apple / moon / elephant / "What is this?"），用于比较
+当前 Android 手机采用 [Piper LibriTTS-R medium int8，sid 4](../adr/0011-bundled-tts.md)。本目录保留历史选型资料，试听文件不进入安装包。
+
+完整样例念同一组词（penguin / apple / moon / elephant / "What is this?"），用于比较
 离线语音方案。样例由 macOS 上的同等模型/引擎生成，手机上实际播放为 WAV。
 
 ## 直接对比“penguin”的发音
@@ -8,7 +10,7 @@
 `piper-vs-pico-compare.m4a` 按以下顺序，每段之间静音 0.6 秒：
 
 1. Pico（SVOX，16 kHz）
-2. Piper LJSpeech medium int8（v1.6.1 当前内置音色，22.05 kHz）
+2. Piper LJSpeech medium int8（v1.6.1 早期音色，现已替换，22.05 kHz）
 3. Piper LJSpeech high int8
 4. Piper LJSpeech high int8，`length_scale=1.35` + 句号（更慢、更完整）
 5. Piper Lessac medium（非 int8，音质参考；数据集为 Blizzard 非商用许可）

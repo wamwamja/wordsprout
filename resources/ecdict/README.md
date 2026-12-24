@@ -25,7 +25,7 @@ ECDICT 以 MIT License 发布，Copyright (c) 2025 Linwei。发布包内附带 L
 发布包内附带 `LICENSE`。脚本会：
 
 1. 如果 `.tooling/ecdict-sqlite-28.zip` 不存在，就从上面的 GitHub Release 下载；
-2. 用 `unzip -t` 校验压缩包完整性；
+2. 默认下载源使用脚本内的 SHA-256 校验压缩包，随后用 Python `zipfile` 读取；
 3. 解压出 `stardict.db`，保留常用核心词条：
    - `collins`/`bnc`/`frq` 任一非零，或 `oxford` 非零，或带考试标签；
    - 加上这些词的 `exchange` 变形（过去式、复数、比较级等），以及反过来标注

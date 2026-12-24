@@ -1,4 +1,4 @@
-# ADR 0011：内置 Piper/LJSpeech 离线语音，替代系统 TTS
+# ADR 0011：内置 Piper/LibriTTS-R 离线语音，替代系统 TTS
 
 - 状态：已采用（v1.6.1）
 - 日期：2026-11-29

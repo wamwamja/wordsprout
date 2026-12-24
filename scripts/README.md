@@ -1,92 +1,57 @@
-# 脚本
+# 词芽构建脚本
 
-所有脚本都从仓库根目录解析路径，可以在任意目录下调用。
+以下命令从仓库根目录执行。开发环境见[开发指南](../docs/development.md)。需要五个平台的正式安装包时，请按[发布指南](../docs/releases.md)使用 GitHub Actions。
 
-```text
-scripts/
-├── setup/   一次性准备工具链和离线数据
-├── build/   产出核心库、安装包和发布产物
-└── dev/     本地运行、测试与资源生成
-```
+## 本地开发与测试
 
-## setup/
-
-| 脚本 | 用途 |
-| --- | --- |
-| `bootstrap_flutter.sh` | 下载并校验 Flutter stable SDK 到 `.tooling/flutter-sdk` |
-| `fetch_ecdict.sh` | 下载 ECDICT、裁剪常用词并生成 `resources/ecdict/ecdict.sqlite` |
-| `fetch_tts.sh` | 下载 sherpa-onnx AAR 和 Piper LJSpeech 音色，精简后放进 Android assets |
-
-两者都可以重复执行：已下载的 Flutter SDK、ECDICT 压缩包和源数据库会复用，不会重复下载。
-
-## build/
-
-| 脚本 | 用途 |
-| --- | --- |
-| `core.sh` | 配置并构建 C++ 核心，然后运行 Catch2 测试 |
-| `embed_core.sh` | 构建 Universal `libwordsprout.dylib` 并加入 Xcode 的 Embed Core 阶段 |
-| `macos.sh` | 构建 Release `.app`，附带 ECDICT 并重新签名 |
-| `tv.sh` | 构建 Android TV Release APK |
-| `android_core.sh` | NDK 交叉编译 `libwordsprout.so`（arm64/x86_64）、16 KB 对齐校验和词典 asset |
-| `android.sh` | 构建 Android 手机 Release APK（先运行 `android_core.sh`） |
-| `dist.sh` | 构建 macOS、Android 手机、Android TV 和 Windows x64 词库同步服务器，校验后放进 `dist/` |
-| `windows.ps1` | 在 Windows 上构建词芽 x64 桌面客户端，附带核心 DLL、离线词典与运行库，在 `dist/` 生成 ZIP |
-
-`embed_core.sh` 通常不用手动执行，`macos.sh` 和 `run_app.sh` 会调用它。
-
-## dev/
-
-| 脚本 | 用途 |
-| --- | --- |
-| `run_app.sh` | 构建核心并启动 macOS 开发版应用 |
-| `test_all.sh` | 运行 C++ 和 Flutter 的全部本地测试 |
-| `generate_icon.py` | 统一生成 macOS、Windows、Android 手机和 TV 应用图标及电视横幅（需要 Pillow） |
-
-## 常用流程
-
-首次准备：
+在 macOS 上首次准备并测试客户端时运行以下命令。
 
 ```bash
 ./scripts/setup/bootstrap_flutter.sh
 ./scripts/setup/fetch_ecdict.sh
-./scripts/build/core.sh
-```
-
-日常开发：
-
-```bash
-./scripts/dev/run_app.sh
 ./scripts/dev/test_all.sh
+./scripts/dev/run_app.sh
 ```
 
-出发布包：
-
-```bash
-./scripts/build/dist.sh
-# dist/词芽.app
-# dist/WordSprout-<版本>-macos.zip
-# dist/WordSprout-<版本>-android.apk
-# dist/WordSprout-TV-<版本>.apk
-# dist/WordSprout-Sync-<版本>-windows-x64.zip
-```
-
-`dist.sh` 支持 `--skip-macos`、`--skip-android`、`--skip-tv`、`--skip-windows`、`--source`、`--no-verify`，
-详见 `./scripts/build/dist.sh --help`。
-
-## 环境变量
-
-| 变量 | 作用 |
+| 脚本 | 用途 |
 | --- | --- |
-| `FLUTTER` | Flutter 可执行文件路径，默认 `.tooling/flutter-sdk/bin/flutter` |
-| `GO` | Windows 同步服务器构建使用的 Go 1.25+，默认查找 `PATH` 中的 `go` |
-| `JAVA_HOME` | TV 构建使用的 JDK 17+ |
-| `BUILD_DIR` | CMake 构建目录，默认 `build/` |
-| `BUILD_TYPE` | CMake 构建类型，默认 `Debug` |
-| `JOBS` | 并行编译任务数 |
-| `WORDSPROUT_ALLOW_MISSING_ECDICT=1` | 允许在缺少 ECDICT 时构建 macOS/Android 包（仅用于临时构建） |
-| `ANDROID_HOME` / `ANDROID_SDK_ROOT` | Android SDK 位置，默认 `.tooling/android-sdk` |
-| `ANDROID_NDK_HOME` | NDK 位置；默认使用 SDK 下的 28.2.13676358 |
-| `ANDROID_ABIS` | Android 核心与 APK 的 ABI 列表，默认 `arm64-v8a x86_64` |
+| [setup/bootstrap_flutter.sh](setup/bootstrap_flutter.sh) | 从 macOS stable 清单下载并校验 Flutter，安装在 `.tooling/flutter-sdk`。已有 SDK 时直接复用。 |
+| [setup/fetch_ecdict.sh](setup/fetch_ecdict.sh) | 下载并裁剪离线词典，生成 `resources/ecdict/ecdict.sqlite`。在 Windows 的 Git Bash 可用 `ECDICT_PYTHON=python bash scripts/setup/fetch_ecdict.sh`。 |
+| [setup/fetch_tts.sh](setup/fetch_tts.sh) | 准备 Android 手机端的 sherpa-onnx AAR、Piper LibriTTS-R 音色和英语发音数据。手机构建脚本在缺少 AAR 或模型时自动调用。 |
+| [build/core.sh](build/core.sh) | 用 CMake 和 Ninja 编译 C++ 核心并运行 Catch2 测试。 |
+| [dev/test_all.sh](dev/test_all.sh) | 先执行 `core.sh`，找到 Flutter 后再运行 `app` 和 `tv` 的测试。若找不到 SDK，脚本会提示跳过 Flutter 测试。 |
+| [dev/run_app.sh](dev/run_app.sh) | 嵌入核心库并启动 macOS 开发版。 |
+| [dev/generate_icon.py](dev/generate_icon.py) | 使用 Pillow 生成各端图标和电视横幅。可用 `--banner-font` 指定中文字体。 |
 
-macOS Release 包默认必须带 ECDICT；电视构建需要 Android SDK platform 36 和
-build-tools 36。`dist/` 已被 `.gitignore` 忽略。
+同步服务器测试需单独执行 `(cd server && go test ./...)`。要同时运行 App 的真实同步集成测试，请在执行 Flutter 测试前设置 `WORDSPROUT_REPLICATION_SERVER_BINARY` 和 `WORDSPROUT_CORE_LIB`，分别指向本机可执行的同步服务与核心动态库。
+
+## 本地打包
+
+[build/dist.sh](build/dist.sh) 默认在 Mac 上构建下表前四项，按版本号命名并校验后放进 `dist/`。Windows 桌面版另在 Windows x64 上构建。`--skip-windows` 只跳过同步服务器。其他选项见 `./scripts/build/dist.sh --help`。
+
+| 目标 | 单独构建 | 说明 |
+| --- | --- | --- |
+| macOS | [build/macos.sh](build/macos.sh) | 调用 [embed_core.sh](build/embed_core.sh) 嵌入通用动态库，加入词典并临时签名。 |
+| Android 手机 | [build/android.sh](build/android.sh) | 自动调用 [android_core.sh](build/android_core.sh) 交叉编译核心、检查 16 KB 对齐并准备词典。APK 默认仅含 arm64。 |
+| Android TV | [build/tv.sh](build/tv.sh) | 生成 `tv/build/app/outputs/flutter-apk/app-release.apk`，复习内容来自配对主机。 |
+| Windows x64 同步服务 | `./scripts/build/dist.sh --skip-macos --skip-android --skip-tv` | 通过 Go 交叉编译，ZIP 含安装与配对脚本。 |
+| Windows x64 桌面版 | [build/windows.ps1](build/windows.ps1) | 在 PowerShell 中运行 `./scripts/build/windows.ps1`，生成含核心 DLL、运行库和词典的便携 ZIP。 |
+
+本地 Android 手机包默认使用调试签名，可通过 `app/android/key.properties` 配置。电视包本地也使用调试签名。GitHub 发布时会对两个 APK 重新签名。签名不同的安装包不能直接覆盖升级，迁移前先[备份数据并同步电视评分](../README.md)。
+
+## 常用参数
+
+| 设置 | 适用范围 |
+| --- | --- |
+| `FLUTTER` | Shell 脚本使用的 Flutter 可执行文件，默认 `.tooling/flutter-sdk/bin/flutter`。Windows 桌面脚本使用 `-Flutter` 参数。 |
+| `GO` | `dist.sh` 构建同步服务使用的 Go 1.25+ 可执行文件，默认 `go`。 |
+| `BUILD_DIR`、`BUILD_TYPE`、`JOBS` | 核心的 CMake 构建目录、构建类型和并行任务数。macOS 打包使用 Release。 |
+| `JAVA_HOME`、`ANDROID_HOME` | 手机和电视构建使用 JDK 17+、Android SDK platform 36、build-tools 36.0.0。SDK 默认路径为 `.tooling/android-sdk`。 |
+| `ANDROID_NDK_HOME` | 手机核心编译所用的 NDK。默认优先选取 SDK 下的 `28.2.13676358`。 |
+| `ANDROID_ABIS` | 手机核心编译目标，以空格分隔，默认 `arm64-v8a x86_64`。只制作手机发布包时可设 `arm64-v8a`。 |
+| `WORDSPROUT_ABIS`、`TARGET_PLATFORMS` | 分别控制手机 APK 的 Gradle ABI 过滤和 Flutter 编译目标。兼顾 x86_64 模拟器时，保留核心默认目标，分别设置 `arm64-v8a,x86_64` 和 `android-arm64,android-x64`。 |
+| `WORDSPROUT_ALLOW_MISSING_ECDICT=1` | 临时允许 macOS 或手机在缺少词典时构建。Windows 桌面脚本对应参数为 `-AllowMissingDictionary`。 |
+
+## 版本与发布
+
+[release/version.py](release/version.py) 按标签更新当前工作区中的客户端、核心与测试版本。[release/github.sh](release/github.sh) 用于从保留私有历史的仓库推送公开源码快照，可同时推送版本标签。请根据仓库来源选择[对应的发布步骤](../docs/releases.md)。

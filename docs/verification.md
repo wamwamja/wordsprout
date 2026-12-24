@@ -1,5 +1,7 @@
 # 本机验证记录
 
+> **历史验证**　以下结果截至 v1.5.1。当前测试命令见[开发指南](development.md)，各版本的发布检查见[发布工作流](../.github/workflows/release.yml)。
+
 日期：2026-11-22；v1.5.1 补充于 2026-11-27
 
 环境：macOS 27.2.1（Apple Silicon）、Xcode 27.2、CMake 4.3.1、Ninja 1.13、Flutter 3.50.1、Dart 3.14。

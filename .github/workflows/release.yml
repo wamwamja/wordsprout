@@ -104,18 +104,30 @@ jobs:
           fi
           if [[ "$TARGET" != tv ]]; then scripts/setup/fetch_ecdict.sh; fi
       - name: Package and test
+        shell: bash
         run: |
+          set -o pipefail
           case "$TARGET" in
             macos)
               scripts/build/dist.sh --skip-windows --skip-android --skip-tv
               (cd app && flutter test --no-pub --reporter expanded)
               ;;
-            android)
-              scripts/build/dist.sh --skip-windows --skip-macos --skip-tv
-              ;;
-            tv)
-              scripts/build/dist.sh --skip-windows --skip-macos --skip-android
-              (cd tv && flutter test --no-pub --reporter expanded)
+            android|tv)
+              # Each runner gets a fresh Gradle cache. Retry transient Maven
+              # responses only, leaving build and test failures visible.
+              skip=--skip-tv
+              if [[ "$TARGET" == tv ]]; then skip=--skip-android; fi
+              log="$RUNNER_TEMP/gradle-build.log"
+              for attempt in 1 2 3; do
+                if scripts/build/dist.sh --skip-windows --skip-macos "$skip" 2>&1 | tee "$log"; then
+                  break
+                fi
+                if [[ "$attempt" == 3 ]] || ! grep -Eq 'Received status code (429|50[0234])|Gradle threw an error while downloading artifacts' "$log"; then
+                  exit 1
+                fi
+                sleep "$((60 * attempt))"
+              done
+              if [[ "$TARGET" == tv ]]; then (cd tv && flutter test --no-pub --reporter expanded); fi
               ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

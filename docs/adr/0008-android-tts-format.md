@@ -3,6 +3,8 @@
 - 状态：已采用（v1.6）
 - 日期：2026-11-29
 
+> 更新：WAV 传输约定仍适用。Android 从 v1.6.1 起采用[内置离线语音](0011-bundled-tts.md)，下文的系统语音引擎是历史实现。
+
 ## 背景
 
 macOS 用 `/usr/bin/say` 生成 AAC/M4A，核心把语音缓存写成 `.m4a` 并把 `audio/mp4` 写进电视协议。Android 没有 `say`，只有 `TextToSpeech.synthesizeToFile`，产物是 WAV。v1.6 要求 Android 也能作为电视主机，电视端要能播放这些语音。

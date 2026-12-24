@@ -1,10 +1,14 @@
 # 词芽词库同步服务器
 
-1.6.4 的 Windows x64 服务提供局域网发现、HTTPS 配对、SQLite 词库快照、增量和媒体同步。Mac 和 Android 可在词芽 App 的「多设备同步」配对、预览首次合并，并在前台自动交换增量。`library` 命令可用于诊断和批量备份。电视共享继续使用原端口。
+Windows x64 同步服务在家庭局域网内保存一份共享词库。macOS、Windows 和 Android 手机在词芽 App 的「多设备同步」里加入，每台已授权的设备都可读写库内全部档案。Windows 电脑如需学习，请另装词芽桌面客户端。电视直接连接电脑或手机的「电视共享」，无需安装或配对这个服务。
 
-## 学习记录升级
+## 从旧版升级到 1.6.4
 
-本版把词库数据库从 v3 升至 v4，每条评分可带回忆和核对毫秒数。升级前请保留完整备份。使用家庭词库时，先停止各端同步，再更新服务器与参与同步的所有客户端，一起恢复同步。旧版桌面和手机客户端对同步字段做严格校验，无法接收新版记录。电视仍可向旧主机评分，但旧主机不保存分段用时，也不提供学习记录页。回退旧版客户端或服务器时需使用升级前的备份。
+首次打开旧词库时，服务会自动将 SQLite 数据库的表结构从 v3 迁移到 v4。每条评分可带回忆和核对毫秒数，旧记录的这两项留空。旧版电脑和手机客户端严格校验同步字段，无法接收新版记录。
+
+1. 先让电视补传待提交的评分，电脑和手机各完成一次同步，逐台导出完整 ZIP 备份并退出 App。Windows 开启电视共享时请从托盘退出。
+2. 在服务机按下方「升级已安装的服务」停服、备份并更新。再更新全部参与同步的 App，确认版本一致后恢复使用。回退旧版需要升级前的备份。
+3. 电视仍可向旧主机评分，但旧主机不保存分段用时，也不提供学习记录页。升级后，电视可查看当前共享分组的 7 天摘要，完整统计在电脑和手机上查看。
 
 ## Windows 安装
 
@@ -18,16 +22,16 @@ Get-Service WordSproutSync
 
 如果 PowerShell 阻止了解压后的脚本，确认发布包来源后，可以在当前窗口运行 `Unblock-File -LiteralPath .\install-windows.ps1, .\windows-pairing.ps1` 和 `Set-ExecutionPolicy -Scope Process RemoteSigned`，再执行安装。
 
-安装脚本将程序放在 `%ProgramFiles%\WordSprout Sync`，以 LocalService 账户运行，启动类型为自动。服务用 `%ProgramData%\WordSprout\Sync` 保存密钥和设备记录。防火墙规则仅允许选定网卡上 Private 配置文件的本地子网访问服务。安装支持 `-Port` 自定义 HTTPS 端口，Android 广播发现仍使用 UDP `47840`。
+安装脚本将程序放在 `%ProgramFiles%\WordSprout Sync`，以 LocalService 账户运行，启动类型为自动。服务用 `%ProgramData%\WordSprout\Sync` 保存词库、媒体、服务密钥和设备记录。防火墙规则仅允许选定网卡上 Private 配置文件的本地子网访问服务。安装支持 `-Port` 自定义 HTTPS 端口，Windows 和 Android 广播发现仍使用 UDP `47840`。
 
 ### 从词芽 App 加入
 
 1. Windows 上打开桌面的 **WordSprout Sync - Pair a device**。窗口会显示四组配对码，每次有效 5 分钟，只能使用一次。
-2. Mac 或 Android 上打开「家长区 → 多设备同步」。新装的设备可从欢迎页点「加入家庭词库」。App 会自动搜索词库同步服务器，输入配对码后点「配对并预览」。搜索无结果时，可输入配对窗口上的地址。
+2. 在电脑或 Android 手机上打开「家长区／设置 → 多设备同步」。新装的设备可从欢迎页点「加入家庭词库」。App 会自动搜索词库同步服务器，输入配对码后点「配对并预览」。搜索无结果时，可输入配对窗口上的地址。
 3. 查看两边的档案、卡片和同名候选，确认需要归并的条目与差异保留方向。词芽回到前台时尝试同步，断网时仍可录入和复习。发生同字段冲突时，在同步页选择保留本机或服务端版本。重名、删除和引用关系等结构性冲突需先修改本地词库，再在同步页重试。
 4. 连接成功后，同步页顶部会显示状态及上次成功时间。「连接详情」可以查看和更改地址，也可以重新配对。
 
-也可以先以前台模式运行：
+联调时可用控制台模式运行。
 
 ```powershell
 .\wordsprout-syncd.exe serve -interface 'Wi-Fi' -data "$env:LOCALAPPDATA\WordSprout\SyncDev"
@@ -37,13 +41,19 @@ Get-Service WordSproutSync
 
 ### 升级已安装的服务
 
-在管理员 PowerShell 解压新版，停止服务并替换原位置的程序和配对窗口脚本。已有词库、证书、设备、网卡与端口沿用原配置。
+解压新版，在该目录打开管理员 PowerShell。下列命令先停止服务，在当前用户的本地应用数据目录备份服务数据和旧程序，再替换程序与配对脚本。备份含服务私钥和家庭数据，请限制访问。若复制失败，先排查错误，保留原目录。
 
 ```powershell
-Stop-Service WordSproutSync
+$ErrorActionPreference = 'Stop'
 $installDir = Join-Path $env:ProgramFiles 'WordSprout Sync'
+$dataDir = Join-Path $env:ProgramData 'WordSprout\Sync'
+$backup = Join-Path $env:LOCALAPPDATA ("WordSprout-Backup-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Path $backup
+Stop-Service WordSproutSync
+Copy-Item -LiteralPath $dataDir, $installDir -Destination $backup -Recurse -Force
 Copy-Item -LiteralPath .\wordsprout-syncd.exe, .\windows-pairing.ps1 -Destination $installDir -Force
 Start-Service WordSproutSync
+Get-Service WordSproutSync
 & (Join-Path $installDir 'wordsprout-syncd.exe') version
 ```
 
@@ -59,14 +69,14 @@ if (-not (Get-NetFirewallRule -Name WordSproutSync-LAN-Discovery -ErrorAction Si
 
 ## 发现与手动地址
 
-服务在所选专用网卡上发布 `_wordsprout-sync._tcp.local.`，响应包含 PTR、SRV、TXT 和 IPv4 地址记录。TXT 包含 `proto=1`、`server_id`、`ipv4` 和 `port`。地址和端口来自实际监听的网卡。可在同一家庭网络的 Mac 上检查发布：
+服务在所选专用网卡上发布 `_wordsprout-sync._tcp.local.`，响应包含 PTR、SRV、TXT 和 IPv4 地址记录。TXT 包含 `proto=1`、`server_id`、`ipv4` 和 `port`。地址和端口来自实际监听的网卡。在同一家庭网络的 Mac 上用 `dns-sd` 检查发布情况。
 
 ```bash
 dns-sd -B _wordsprout-sync._tcp local
 dns-sd -L '从列表复制的实例名' _wordsprout-sync._tcp local
 ```
 
-Android 遇到组播搜索无结果时，会把同一 DNS-SD 查询发往当前 Wi-Fi 子网的 UDP `47840` 广播地址。Windows 只回答词芽的服务查询，并向请求设备单播回应。安装脚本为应用添加 HTTPS、mDNS 组播和广播兜底的入站规则，均限选定网卡的专用网络。配对和查询也可用 `-address 192.168.1.20:47840` 覆盖地址。Windows 事件查看器的「应用程序」日志可按 `WordSproutSync` 来源筛选。
+Windows 客户端使用子网广播，Android 在组播搜索无结果时使用 Wi-Fi 广播。两者都向 UDP `47840` 发送 DNS-SD 查询。服务只回答词芽的服务查询，并向请求设备单播回应。安装脚本为应用添加 HTTPS、mDNS 组播和广播兜底的入站规则，均限选定网卡的专用网络。配对和查询也可用 `-address 192.168.1.20:47840` 覆盖地址。Windows 事件查看器的「应用程序」日志可按 `WordSproutSync` 来源筛选。
 
 ## HTTPS 配对
 
@@ -87,7 +97,7 @@ $server = "$env:ProgramFiles\WordSprout Sync\wordsprout-syncd.exe"
 
 邀请有效期 10 分钟，只能成功兑换一次。客户端在发送邀请码前固定证书公钥 SHA-256 指纹，重连时继续验证同一公钥。更换服务 IP 不需要重配。服务保存凭据哈希，配对成功后客户端应删除已使用的邀请文件。若配对结果在网络中断时丢失，管理员可撤销未保存凭据的设备并重新生成邀请。
 
-在服务机以管理员身份查询和撤销设备：
+管理员可在服务机上用 `devices` 查询设备，用 `revoke` 撤销授权。
 
 ```powershell
 & $server devices
@@ -96,7 +106,7 @@ $server = "$env:ProgramFiles\WordSprout Sync\wordsprout-syncd.exe"
 
 ## 词库快照与增量
 
-以下命令使用已配对的 `connection.json`。同一台设备的 `state.json` 保存最新已确认的词库和拉取游标，`stage` 在本地生成待上传文件和同名 `.blobs` 目录，可以断网运行。`push` 可重复提交同一文件，服务以操作 ID 去重。`pull` 逐页保存已应用的增量，再推进游标。
+下文以 `connection.json` 指代配对时保存的连接文件，请替换成实际路径。同一台设备的 `state.json` 保存最新已确认的词库和拉取游标，`stage` 在本地生成待上传文件和同名 `.blobs` 目录，可以断网运行。`push` 可重复提交同一文件，服务以操作 ID 去重。`pull` 逐页保存已应用的增量，再推进游标。
 
 ### 用现有备份建立词库
 
@@ -121,7 +131,7 @@ $server = "$env:ProgramFiles\WordSprout Sync\wordsprout-syncd.exe"
 3. 回到局域网后用 `library push -connection connection.json -batch edits.json`，再执行 `pull`。不同字段自动合并。同一张卡在同一学习状态下离线评分两次，先入库的保留下一次到期时间，后来的追加为只记历史的记录。
 4. 若同一字段收到不同修改，`push` 返回冲突，原待传文件和 `edits.json.conflicts.json` 保留。用 `library resolve -batch edits.json -take server -out resolved.json` 或 `-take local` 明确选择后，再上传 `resolved.json`。删除和重名等结构性冲突需复核原备份并重新暂存。
 
-完整快照目前用单次 JSON 下载，增量按完整事务分页。CLI 的单个快照或上传上限为 64 MiB，图片和录音按 SHA-256 单独传输，每个文件上限为 10 MiB。导出的 ZIP 包含媒体，可以通过原版 App 的备份预检再恢复。
+完整快照目前用单次 JSON 下载，增量按完整事务分页。CLI 的单个快照或上传上限为 64 MiB，图片和录音按 SHA-256 单独传输，每个文件上限为 10 MiB。导出的 ZIP 包含媒体，请使用支持 v4 的 App 预检和恢复。ZIP 不含服务身份、设备授权和提交日志，升级前还需单独备份服务目录。
 
 ## 接口
 
@@ -129,26 +139,26 @@ $server = "$env:ProgramFiles\WordSprout Sync\wordsprout-syncd.exe"
 | --- | --- | --- |
 | `POST /replication/v1/pair-code` | JSON `code`（最后一组字符）、`device_name`。前面三组由客户端用于校验 TLS 公钥 | HTTP 201，`protocol`、`server_id`、`library_id`、`epoch`、`device_id`、`device_token` |
 | `POST /replication/v1/pair` | 旧版邀请文件的 `server_id`、`library_id`、`code`、`expires_at`、`device_name` | HTTP 201，同上 |
-| `GET /replication/v1/info` | `Authorization: Bearer <device_token>` | HTTP 200，以上身份字段 |
+| `GET /replication/v1/info` | `Authorization: Bearer <device_token>` | HTTP 200，`protocol`、`server_id`、`library_id`、`epoch`、`device_id` |
 | `POST /replication/v1/bootstrap` | 配对凭据及词库和恢复代号请求头 | HTTP 200，单一 SQLite 读事务的 `seq` 和词库记录 |
-| `POST /replication/v1/push` | `op_id`、`library_id`、`epoch`、`mode`、`changes` 与媒体描述 | HTTP 200，提交游标和回执。冲突时 HTTP 409，返回当前记录与字段修订 |
-| `GET /replication/v1/pull?after=N` | `N` 为本地最后应用的提交游标 | HTTP 200，`commits` 和 `next` |
+| `POST /replication/v1/push` | `op_id`、`library_id`、`epoch`、`mode`、`changes` 与可选的 `blobs`（SHA-256 到字节数的映射） | HTTP 200，`seq` 及可选的 `duplicate`、`history_only`（评分 ID 列表）。合并冲突时 HTTP 409，返回 `merge_conflict` 和 `conflicts` |
+| `GET /replication/v1/pull?after=N` | `N` 为本地最后应用的提交游标 | HTTP 200，`after`、`commits`（至多 32 个完整事务）和 `next` |
 | `HEAD/GET/PUT /replication/v1/blobs/{sha256}` | 上传用原始文件及 `Content-Length` | 下载、存在性查询或 HTTP 204 上传回执 |
 
 时间字段为 UTC Unix 毫秒。所有配对与查询通过 TLS 1.3。JSON 错误响应含 `error` 字段，例如邀请无效或已过期（403）、邀请已用（409）或凭据无效（401）。
 
-同步接口要求 `Authorization`、`X-WordSprout-Library` 和 `X-WordSprout-Epoch`。服务采用现有 SQLite 表和约束投影业务记录，字段修订、删除标记、游标和回执与业务写入处于同一事务。提交日志目前保留在服务端，暂未实现日志压缩与服务器备份恢复管理。
+两个配对接口无需 Bearer 凭据，`info` 只需 Bearer 凭据。其余接口须发送 `Authorization: Bearer <device_token>`、`X-WordSprout-Library: <library_id>` 和 `X-WordSprout-Epoch: <epoch>`。库或恢复代号不符时返回 HTTP 409 `library_or_epoch_changed`。服务采用现有 SQLite 表和约束投影业务记录，字段修订、删除标记、游标和回执与业务写入处于同一事务。提交日志目前保留在服务端，暂未实现日志压缩与服务器备份恢复管理。
 
 ## 构建与测试
 
-从仓库的 `server` 目录使用 Go 1.25 或更新版本。Windows x64 可从 macOS 或 Linux 交叉编译：
+从仓库的 `server` 目录使用 Go 1.25 或更新版本。在 macOS 或 Linux 上可交叉编译 Windows x64 程序。
 
 ```bash
 go test ./...
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o ../dist/wordsprout-syncd.exe .
 ```
 
-Windows 用户可在 PowerShell 直接用 Go 构建：
+在 Windows PowerShell 中可直接构建和测试。
 
 ```powershell
 $env:CGO_ENABLED = '0'
@@ -160,10 +170,11 @@ Windows 联调时，先验证 Private 网络下 Mac 能浏览并解析实例，�
 
 ## 卸载
 
-在管理员 PowerShell 停止并删除服务，移除由安装脚本创建的入站规则。服务数据与程序目录留在原位置。
+在管理员 PowerShell 停止并删除服务，移除由安装脚本创建的入站规则。服务数据与程序目录留在原位置。桌面上的配对快捷方式可手动移除。
 
 ```powershell
 Stop-Service WordSproutSync
 sc.exe delete WordSproutSync
-Remove-NetFirewallRule -Name WordSproutSync-LAN-HTTPS
+$rules = 'WordSproutSync-LAN-HTTPS', 'WordSproutSync-LAN-mDNS', 'WordSproutSync-LAN-Discovery'
+Get-NetFirewallRule -Name $rules -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 ```
