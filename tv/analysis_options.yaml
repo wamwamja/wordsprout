@@ -1,0 +1,36 @@
+# 仅使用 Dart/Flutter 自带的分析器与 lint 规则，不依赖 flutter_lints。
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+  errors:
+    # package:flutter/material.dart 在 Flutter 3.50 中标记为 deprecated，
+    # 官方替代（material_ui）是独立的 pub 包。本项目要求零第三方运行时依赖，
+    # 因此继续使用 SDK 内自带的 Material 实现，并在各 UI 文件首行显式忽略。
+    deprecated_member_use: ignore
+
+linter:
+  rules:
+    - avoid_print
+    - avoid_empty_else
+    - avoid_relative_lib_imports
+    - avoid_unnecessary_containers
+    - await_only_futures
+    - cancel_subscriptions
+    - close_sinks
+    - control_flow_in_finally
+    - empty_statements
+    - hash_and_equals
+    - no_duplicate_case_values
+    - prefer_const_constructors
+    - prefer_const_declarations
+    - prefer_final_fields
+    - prefer_is_empty
+    - prefer_is_not_empty
+    - unnecessary_brace_in_string_interps
+    - unnecessary_const
+    - unnecessary_new
+    - unnecessary_this
+    - unrelated_type_equality_checks
+    - use_build_context_synchronously
+    - valid_regexps

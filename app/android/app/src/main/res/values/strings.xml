@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">词芽</string>
+    <string name="tv_host_channel">电视共享</string>
+    <string name="tv_host_channel_description">电视复习期间保持词芽在线</string>
+    <string name="tv_host_title">电视共享已开启</string>
+    <string name="tv_host_text">客厅电视可以继续复习；点按返回词芽。</string>
+</resources>

@@ -1,0 +1,58 @@
+# Build output
+/build/
+/dist/
+/.app-data*/
+/cmake-build-*/
+/out/
+
+# Local tooling (Flutter SDK is downloaded by scripts/setup/bootstrap_flutter.sh)
+/.tooling/
+
+# Generated ECDICT database (fetch with scripts/setup/fetch_ecdict.sh; ~32 MiB)
+/resources/ecdict/*.sqlite
+
+# macOS
+.DS_Store
+*.dSYM/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+compile_commands.json
+
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/build/
+tv/.dart_tool/
+tv/build/
+tv/android/.gradle/
+tv/android/local.properties
+app/ios/Pods/
+app/macos/Pods/
+app/macos/.symlinks/
+app/macos/Flutter/ephemeral/
+app/macos/Flutter/GeneratedPluginRegistrant.swift
+app/macos/Frameworks/WordSproutCore.framework/
+app/macos/Frameworks/*.dylib
+app/lib/generated/
+*.iml
+
+# Test/coverage artifacts
+/coverage/
+*.profraw
+*.profdata
+
+# Android phone client (v1.6)
+app/android/local.properties
+app/android/.gradle/
+app/android/app/src/main/jniLibs/
+app/android/app/src/main/assets/ecdict/
+app/android/key.properties
+app/android/app/*.jks
+app/android/.kotlin/
+app/android/app/src/main/assets/tts/
+app/android/build/

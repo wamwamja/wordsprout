@@ -1,0 +1,218 @@
+name: WordSprout Release
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      number: ${{ steps.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        shell: bash
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            tag=v$(awk '/^version:/ {split($2,a,"[+]"); print a[1]}' app/pubspec.yaml)
+          fi
+          number=$(python3 scripts/release/version.py "$tag")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    uses: ./.github/workflows/windows-client.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+
+  server:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Test and cross-compile the Windows sync service
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          python3 scripts/release/version.py "$TAG"
+          (cd server && go test ./...)
+          scripts/build/dist.sh --skip-macos --skip-android --skip-tv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-server
+          path: dist/WordSprout-Sync-*-windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+
+  clients:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [macos, android, tv]
+    runs-on: ${{ matrix.target == 'macos' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 55
+    env:
+      TARGET: ${{ matrix.target }}
+      TAG: ${{ needs.version.outputs.tag }}
+      ANDROID_ABIS: arm64-v8a
+      PUB_CACHE: ${{ github.workspace }}/.tooling/pub-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.target != 'macos'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+      - name: Prepare tools, version and offline dictionary
+        run: |
+          python3 scripts/release/version.py "$TAG"
+          if [[ "$TARGET" == macos ]]; then
+            command -v ninja || brew install ninja
+          else
+            sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+            sudo apt-get update -qq && sudo apt-get install -y ninja-build
+          fi
+          if [[ "$TARGET" != tv ]]; then scripts/setup/fetch_ecdict.sh; fi
+      - name: Package and test
+        run: |
+          case "$TARGET" in
+            macos)
+              scripts/build/dist.sh --skip-windows --skip-android --skip-tv
+              (cd app && flutter test --no-pub --reporter expanded)
+              ;;
+            android)
+              scripts/build/dist.sh --skip-windows --skip-macos --skip-tv
+              ;;
+            tv)
+              scripts/build/dist.sh --skip-windows --skip-macos --skip-android
+              (cd tv && flutter test --no-pub --reporter expanded)
+              ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkg-${{ matrix.target }}
+          path: |
+            dist/*.zip
+            dist/*.apk
+          compression-level: 0
+          if-no-files-found: error
+
+  package:
+    needs: [version, windows, server, clients]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pkg-*
+          merge-multiple: true
+          path: packages
+      - name: Validate the five packages and their versions
+        working-directory: packages
+        run: |
+          test "$(find . -type f | wc -l)" -eq 5
+          for name in "WordSprout-$VERSION-macos.zip" "WordSprout-$VERSION-windows-x64.zip" \
+                      "WordSprout-Sync-$VERSION-windows-x64.zip" "WordSprout-$VERSION-android.apk" \
+                      "WordSprout-TV-$VERSION.apk"; do
+            unzip -tq "$name"
+          done
+      - name: Prepare APK signing tools
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            sdkmanager "build-tools;36.0.0"
+          fi
+      - name: Sign both APKs with the dedicated WordSprout key
+        working-directory: packages
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          EXPECTED_CERT: 438e53f5e74666ea3d3b6304a0d1db07b0779d1fa73c6d2d1244953eb05aa888
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          key="$RUNNER_TEMP/wordsprout.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          unset KEYSTORE
+          for file in *.apk; do
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias wordsprout --ks-pass env:STORE_PASS \
+              --v4-signing-enabled false "$file"
+            "$tools/zipalign" -c -P 16 4 "$file"
+            cert=$("$tools/apksigner" verify --print-certs "$file" | awk '/Signer #1 certificate SHA-256 digest/ {print $NF}')
+            test "$cert" = "$EXPECTED_CERT"
+            "$tools/aapt" dump badging "$file" > "$RUNNER_TEMP/badging"
+            grep -F "versionName='$VERSION'" "$RUNNER_TEMP/badging"
+          done
+      - name: Generate checksums
+        working-directory: packages
+        run: sha256sum *.zip *.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: WordSprout-${{ env.VERSION }}
+          path: packages/*
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, package]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: WordSprout-${{ needs.version.outputs.number }}
+          path: packages
+      - name: Publish the verified assets together
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          [更新说明](https://github.com/$GH_REPO/blob/$TAG/CHANGELOG.md) · [使用说明](https://github.com/$GH_REPO/blob/$TAG/README.md) · [服务器升级](https://github.com/$GH_REPO/blob/$TAG/server/README.md)
+
+          - 桌面版提供 macOS 通用包（临时签名，未公证）和 Windows x64 便携包。
+          - Android 手机为 arm64，电视请下载 TV 版。首次从调试签名版迁移需先备份手机词库、同步电视评分，再卸载旧版并安装，电视需重新配对。
+          - 家庭词库升级前请完整备份，同时更新 Windows 同步服务与参与同步的客户端。Windows 同步服务包的文件名包含 Sync。
+          - 下载后可使用 SHA256SUMS.txt 核对五个安装包。
+          EOF
+          gh release create "$TAG" --verify-tag --title "词芽 WordSprout $TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" *.apk *.zip SHA256SUMS.txt

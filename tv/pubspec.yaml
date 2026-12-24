@@ -1,0 +1,22 @@
+name: wordsprout_tv
+description: 词芽 Android TV / Google TV 共享复习客户端（局域网配对、缓存与评分回传）。
+publish_to: 'none'
+version: 1.6.4+1006004
+
+environment:
+  sdk: ^3.14.0
+
+# 运行时只使用 Flutter SDK 与 dart: 库；不引入任何第三方包。
+# 音频播放由 android/ 下的 Kotlin MethodChannel（MediaPlayer）实现。
+dependencies:
+  wordsprout_study:
+    path: ../study_ui
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

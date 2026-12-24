@@ -1,0 +1,101 @@
+name: Windows client
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - '.github/workflows/windows-client.yml'
+      - 'app/**'
+      - 'study_ui/**'
+      - 'cmake/**'
+      - 'core/**'
+      - 'resources/ecdict/**'
+      - 'scripts/build/windows.ps1'
+      - 'scripts/release/**'
+      - 'scripts/setup/fetch_ecdict.sh'
+      - 'tests/**'
+      - 'third_party/**'
+      - 'CMakeLists.txt'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.x'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+
+      - name: Apply release version
+        if: inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
+        run: python scripts/release/version.py $env:TAG
+
+      - name: Prepare the offline dictionary
+        shell: bash
+        run: ECDICT_PYTHON=python bash scripts/setup/fetch_ecdict.sh
+
+      - name: Build and test the C++ core
+        shell: pwsh
+        run: |
+          cmake -S . -B build/windows-tests -A x64 -DWORDSROUT_BUILD_CLI=OFF
+          cmake --build build/windows-tests --config Release --target wordsprout_tests --parallel 4
+          ctest --test-dir build/windows-tests -C Release --output-on-failure
+
+      - name: Build the Windows ZIP
+        shell: pwsh
+        run: ./scripts/build/windows.ps1
+
+      - name: Test the packaged FFI library and discovery
+        shell: pwsh
+        working-directory: app
+        run: |
+          $env:WORDSPROUT_CORE_LIB = (Resolve-Path 'build/windows/x64/runner/Release/wordsprout.dll').Path
+          flutter test test/core_client_test.dart test/study_records_test.dart test/lookup_test.dart test/library_broadcast_discovery_test.dart
+
+      - name: Smoke-test the extracted desktop app
+        shell: pwsh
+        run: |
+          $zip = Get-Item 'dist/WordSprout-*-windows-x64.zip'
+          $unpacked = Join-Path $env:RUNNER_TEMP '词芽 Windows'
+          $env:WORDSPROUT_DATA_DIR = Join-Path $env:RUNNER_TEMP '词芽 smoke data'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $unpacked
+          $exe = Join-Path (Join-Path $unpacked $zip.BaseName) '词芽.exe'
+          $appProcess = Start-Process -FilePath $exe -PassThru
+          try {
+            $pointer = Join-Path $env:WORDSPROUT_DATA_DIR 'current'
+            $deadline = (Get-Date).AddSeconds(30)
+            while (!(Test-Path -LiteralPath $pointer) -and (Get-Date) -lt $deadline) {
+              if ($appProcess.HasExited) { throw "WordSprout exited with code $($appProcess.ExitCode)." }
+              Start-Sleep -Milliseconds 250
+              $appProcess.Refresh()
+            }
+            if (!(Test-Path -LiteralPath $pointer) -or $appProcess.HasExited) {
+              throw 'The extracted app did not initialize its local database.'
+            }
+          } finally {
+            if (!$appProcess.HasExited) { Stop-Process -Id $appProcess.Id }
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/WordSprout-*-windows-x64.zip
+          name: pkg-windows
+          compression-level: 0
+          if-no-files-found: error
